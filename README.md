@@ -1,2 +1,17 @@
-# mars-cats
-Browser prototype game Mars Cats for Telegram Mini Apps
+# Mars Cats
+
+Небольшой браузерный прототип игры про марсианскую колонию котиков.
+
+## Запуск
+
+Проект не требует сборки: Three.js загружается с CDN. Для локального запуска из этой папки выполните:
+
+```sh
+python3 -m http.server 8000
+```
+
+Откройте `http://localhost:8000` в браузере. Для Telegram Mini App укажите публичный HTTPS-адрес страницы в настройках бота.
+
+## Сохранение
+
+Игра сохраняется в `localStorage`. В Telegram также выполняется запись в CloudStorage, но загрузка из CloudStorage пока не реализована.
