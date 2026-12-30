@@ -54,6 +54,45 @@
       writing-mode: vertical-lr; direction: rtl; accent-color: var(--accent); touch-action: none;
     }
     #zoom-control output { min-width: 34px; color: var(--muted); font-size: 10px; text-align: center; }
+    #cat-panel {
+      position: fixed; z-index: 3; left: 8px; top: calc(max(8px, env(safe-area-inset-top)) + 116px);
+      width: min(210px, calc(100vw - 92px)); padding: 9px 10px; border: 1px solid var(--line);
+      border-radius: 13px; background: rgba(26,17,13,.88); box-shadow: 0 3px 12px #0004;
+    }
+    #cat-panel strong { display: block; margin-bottom: 5px; font-size: 13px; }
+    .statbar { display: grid; grid-template-columns: 48px 1fr 28px; align-items: center; gap: 5px; margin: 3px 0; font-size: 10px; color: var(--muted); }
+    .statbar i { display: block; height: 5px; border-radius: 9px; background: #ffffff16; overflow: hidden; }
+    .statbar i::before { content: ""; display: block; width: var(--value); height: 100%; border-radius: inherit; background: var(--bar, #81d7a2); }
+    .statbar b { color: #fff3e7; text-align: right; font-size: 10px; }
+    #relation-summary { margin-top: 6px; color: var(--muted); font-size: 10px; line-height: 1.35; }
+    #inventory-summary { margin-top: 3px; color: var(--muted); font-size: 10px; }
+    #joystick {
+      position: fixed; z-index: 4; left: 12px; bottom: calc(max(74px, env(safe-area-inset-bottom) + 68px));
+      width: 112px; height: 112px; border: 1px solid var(--line); border-radius: 50%;
+      background: rgba(26,17,13,.62); touch-action: none; display: none;
+    }
+    #joystick-knob {
+      position: absolute; left: 36px; top: 36px; width: 40px; height: 40px;
+      border-radius: 50%; background: rgba(255,135,79,.82); box-shadow: 0 4px 14px #0007;
+      pointer-events: none;
+    }
+    #action-button {
+      position: fixed; z-index: 4; right: 62px; bottom: calc(max(82px, env(safe-area-inset-bottom) + 76px));
+      width: 72px; height: 72px; border-radius: 50%; border: 2px solid #ffd0aa;
+      background: rgba(255,135,79,.94); font-weight: 800; font-size: 13px;
+      box-shadow: 0 6px 18px #0007; display: none;
+    }
+    #next-cat {
+      position: fixed; z-index: 3; left: 8px; bottom: calc(max(12px, env(safe-area-inset-bottom)));
+      min-height: 38px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 11px;
+      background: rgba(57,39,30,.92); display: none;
+    }
+    @media (pointer: coarse), (max-width: 700px) {
+      #joystick, #action-button, #next-cat { display: block; }
+      #menu { left: 118px; justify-content: flex-end; }
+      #next-cat { left: 126px; bottom: calc(max(12px, env(safe-area-inset-bottom))); }
+      #status { top: calc(max(8px, env(safe-area-inset-top)) + 116px); }
+    }
     #status {
       position: fixed; z-index: 2; top: calc(max(8px, env(safe-area-inset-top)) + 116px);
       left: 50%; transform: translateX(-50%); padding: 6px 12px; border-radius: 999px;
@@ -129,6 +168,19 @@
     <div class="resource"><span>RP · руда</span><b id="hud-rp">0 · 0</b></div>
   </section>
   <div id="status">Колония: подготовка</div>
+  <aside id="cat-panel">
+    <strong id="active-cat-name">Котик</strong>
+    <div class="statbar">Здоровье <i id="health-bar"><b></b></i><b id="health-value">100</b></div>
+    <div class="statbar">Сытость <i id="hunger-bar"><b></b></i><b id="hunger-value">100</b></div>
+    <div class="statbar">Кислор. <i id="oxygen-cat-bar"><b></b></i><b id="oxygen-cat-value">100</b></div>
+    <div class="statbar">Сила <i id="stamina-bar"><b></b></i><b id="stamina-value">100</b></div>
+    <div class="statbar">Настр. <i id="mood-bar"><b></b></i><b id="mood-value">100</b></div>
+    <div id="relation-summary"></div>
+    <div id="inventory-summary"></div>
+  </aside>
+  <div id="joystick" aria-label="Джойстик движения"><div id="joystick-knob"></div></div>
+  <button id="action-button" type="button">Действие</button>
+  <button id="next-cat" type="button">Следующий кот</button>
   <aside id="zoom-control" aria-label="Масштаб камеры">
     <button id="zoom-in" type="button" aria-label="Приблизить">+</button>
     <input id="zoom-slider" type="range" min="5" max="16" step="0.1" value="7.2" aria-label="Масштаб камеры">
@@ -190,7 +242,12 @@
       moneyPerOre: 3,
       catGrowthEverySols: 5,
       survivalGoalSol: 30,
-      saveVersion: 2,
+      saveVersion: 3,
+      catHungerLossPerSecond: .45,
+      catOxygenLossPerSecond: 3,
+      catStaminaLossPerSecond: 7,
+      catStaminaRestorePerSecond: 10,
+      catMoveSpeed: 1.8,
     });
     const SAVE_KEY = 'mars_cats_save_v1';
     const DEFAULT_MODULES = [
@@ -243,13 +300,48 @@
     };
     const GROUND_PNG = './assets/mars_ground_top.png';
 
+    const CAT_NAMES = ['Марсик', 'Пушинка', 'Комета', 'Нямчик', 'Салют', 'Орео'];
+    const PROFESSIONS = ['инженер', 'шахтёр', 'учёный', 'повар'];
+    const INVENTORY_CAPACITY = 20;
+
+    function createCat(id, index = 0) {
+      const habitat = DEFAULT_MODULES.find(item => item.type === 'habitat');
+      const position = habitat ? gridWorld(habitat.x, habitat.z) : { x: 0, z: 0 };
+      const angle = index * 2.399;
+      return {
+        id,
+        name: CAT_NAMES[index] || `Котик ${index + 1}`,
+        pos: { x: position.x + Math.cos(angle) * .75, z: position.z + Math.sin(angle) * .75 },
+        health: 100,
+        hunger: 100,
+        oxygen: 100,
+        stamina: 100,
+        mood: 100,
+        profession: PROFESSIONS[index % PROFESSIONS.length],
+        inventory: { ore: 0, food: 0, capacity: INVENTORY_CAPACITY },
+        relations: {},
+      };
+    }
+
+    function createCatRelations(cats) {
+      cats.forEach((cat, index) => {
+        cats.forEach((other, otherIndex) => {
+          if (cat.id === other.id) return;
+          cat.relations[other.id] = index === 0 && otherIndex === 2 ? -35
+            : index === 1 && otherIndex === 3 ? 45
+            : ((index * 17 + otherIndex * 11) % 31) - 15;
+        });
+      });
+    }
+
     const state = {
-      sol: 1, cats: BALANCE.startingCats, oxygen: BALANCE.startingOxygen,
+      sol: 1, cats: Array.from({ length: BALANCE.startingCats }, (_, index) => createCat(`cat-${index + 1}`, index)), oxygen: BALANCE.startingOxygen,
       food: BALANCE.startingFood, money: BALANCE.startingMoney, ore: 0, rp: 0,
       alive: true, modules: copyDefaultModules(), techs: [],
       catLimit: BALANCE.startingCatLimit, moduleLimit: BALANCE.moduleLimit,
       victoryShown: false,
     };
+    createCatRelations(state.cats);
     const $ = id => document.getElementById(id);
     let hasSave = false;
     let gameStarted = false;
@@ -271,6 +363,10 @@
     let renderer;
     let scene;
     let camera;
+    let activeCatIndex = 0;
+    const keyboardInput = new Set();
+    let joystickInput = { x: 0, y: 0 };
+    let lastFrameTime = performance.now();
 
     function validNumber(value, fallback, min = 0) {
       return Number.isFinite(value) ? Math.max(min, value) : fallback;
@@ -281,7 +377,23 @@
       const saved = JSON.parse(raw);
       if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return null;
       state.sol = Math.max(1, Math.floor(validNumber(saved.sol, 1, 1)));
-      state.cats = Math.floor(validNumber(saved.cats, BALANCE.startingCats));
+      if (Array.isArray(saved.cats)) {
+        state.cats = saved.cats.map((cat, index) => {
+          const fresh = createCat(cat.id || `cat-${index + 1}`, index);
+          return {
+            ...fresh,
+            ...cat,
+            pos: cat.pos && Number.isFinite(cat.pos.x) && Number.isFinite(cat.pos.z)
+              ? { x: cat.pos.x, z: cat.pos.z }
+              : fresh.pos,
+            inventory: { ...fresh.inventory, ...(cat.inventory || {}) },
+            relations: cat.relations && typeof cat.relations === 'object' ? cat.relations : {},
+          };
+        });
+      } else {
+        const count = Math.floor(validNumber(saved.cats, BALANCE.startingCats));
+        state.cats = Array.from({ length: count }, (_, index) => createCat(`cat-${index + 1}`, index));
+      }
       state.oxygen = validNumber(saved.oxygen, BALANCE.startingOxygen);
       state.food = validNumber(saved.food, BALANCE.startingFood);
       state.money = validNumber(saved.money, BALANCE.startingMoney);
@@ -300,7 +412,8 @@
         state.techs = [];
         state.modules = copyDefaultModules();
       }
-      state.cats = Math.min(state.cats, state.catLimit);
+      if (state.cats.length > state.catLimit) state.cats.length = state.catLimit;
+      createCatRelations(state.cats);
       return state;
     }
 
@@ -444,7 +557,9 @@
 
     function newGame() {
       state.sol = 1;
-      state.cats = BALANCE.startingCats;
+      state.cats = Array.from({ length: BALANCE.startingCats }, (_, index) => createCat(`cat-${index + 1}`, index));
+      createCatRelations(state.cats);
+      activeCatIndex = 0;
       state.oxygen = BALANCE.startingOxygen;
       state.food = BALANCE.startingFood;
       state.money = BALANCE.startingMoney;
@@ -476,7 +591,7 @@
 
     function updateHUD() {
       $('hud-sol').textContent = state.sol;
-      $('hud-cats').textContent = `${state.cats} / ${state.catLimit}`;
+      $('hud-cats').textContent = `${state.cats.length} / ${state.catLimit}`;
       $('hud-o2').textContent = Math.max(0, Math.floor(state.oxygen));
       $('hud-food').textContent = Math.max(0, Math.floor(state.food));
       $('hud-money').textContent = Math.floor(state.money);
@@ -490,6 +605,38 @@
       } else {
         $('status').textContent = `До бесконечного режима: ${BALANCE.survivalGoalSol - state.sol} sol`;
       }
+      updateActiveCatPanel();
+    }
+
+    function updateActiveCatPanel() {
+      const cat = state.cats[activeCatIndex];
+      if (!cat) return;
+      $('active-cat-name').textContent = `${cat.name} · ${cat.profession}`;
+      for (const [key, value, bar, color] of [
+        ['health', cat.health, 'health-bar', '#81d7a2'],
+        ['hunger', cat.hunger, 'hunger-bar', '#d3b46f'],
+        ['oxygen', cat.oxygen, 'oxygen-cat-bar', '#70bce3'],
+        ['stamina', cat.stamina, 'stamina-bar', '#caa0d9'],
+        ['mood', cat.mood, 'mood-bar', '#e8a1a1'],
+      ]) {
+        const amount = Math.max(0, Math.min(100, Math.round(value)));
+        $(`${key}-value`).textContent = amount;
+        const barEl = $(bar);
+        barEl.style.setProperty('--value', `${amount}%`);
+        barEl.style.setProperty('--bar', color);
+      }
+      const relations = Object.entries(cat.relations || {})
+        .map(([id, affinity]) => ({
+          name: state.cats.find(item => item.id === id)?.name || id,
+          affinity,
+        }))
+        .sort((a, b) => b.affinity - a.affinity)
+        .slice(0, 2);
+      $('relation-summary').textContent = relations.length
+        ? relations.map(item => `${item.name}: ${item.affinity > 0 ? '+' : ''}${item.affinity}`).join(' · ')
+        : 'Отношения: нет данных';
+      $('inventory-summary').textContent =
+        `Инвентарь: руда ${cat.inventory.ore} · корм ${cat.inventory.food} / ${cat.inventory.capacity}`;
     }
 
     function moduleCount(type) {
@@ -563,7 +710,7 @@
       const previousTier = TECH.filter(item => item.tier === tech.tier - 1).some(item => hasTech(item.id));
       if (tech.tier > 1 && !previousTier) return `Сначала изучите любую технологию тира ${tech.tier - 1}.`;
       if (missing.length) return `Нужно: ${missing.join(', ')}.`;
-      if (tech.cats && state.cats < tech.cats) return `Нужно котиков: ${tech.cats}.`;
+      if (tech.cats && state.cats.length < tech.cats) return `Нужно котиков: ${tech.cats}.`;
       if (tech.id === 'housing' && !moduleCount('habitat')) return 'Нужен построенный жилой модуль.';
       return '';
     }
@@ -787,11 +934,11 @@
       }
       const occupied = state.modules.filter(item => item.type === 'habitat');
       const center = occupied.length ? gridWorld(occupied[0].x, occupied[0].z) : gridWorld(4, 4);
-      for (let i = 0; i < state.cats; i += 1) {
+      catMeshes.forEach(item => item.userData.catId = null);
+      for (let i = 0; i < state.cats.length; i += 1) {
         const cat = makeModelInstance('cat', .7);
-        const angle = i * 2.399;
-        const radius = .8 + Math.floor(i / 6) * .35;
-        cat.position.set(center.x + Math.cos(angle) * radius, 0, center.z + Math.sin(angle) * radius);
+        cat.position.set(cat.pos?.x ?? center.x, 0, cat.pos?.z ?? center.z);
+        cat.userData.catId = state.cats[i].id;
         sceneObjects.add(cat);
         catMeshes.push(cat);
       }
@@ -887,11 +1034,56 @@
       scene.add(sceneObjects);
       renderer.domElement.addEventListener('pointerdown', event => {
         if (event.button !== 0 || event.isPrimary === false) return;
+        if (!selectedBuild) {
+          const rect = renderer.domElement.getBoundingClientRect();
+          pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+          pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+          raycaster.setFromCamera(pointer, camera);
+          const catHits = raycaster.intersectObjects(catMeshes, true);
+          if (catHits.length) {
+            const root = catHits[0].object;
+            let hit = root;
+            while (hit.parent && hit !== sceneObjects) {
+              if (hit.userData.catId) break;
+              hit = hit.parent;
+            }
+            const index = state.cats.findIndex(cat => cat.id === hit.userData.catId);
+            if (index >= 0) {
+              activeCatIndex = index;
+              updateHUD();
+              showNotice(`Выбран ${state.cats[index].name}`);
+              return;
+            }
+          }
+        }
         placeModuleFromPointer(event);
       });
+      renderer.domElement.addEventListener('wheel', event => {
+        event.preventDefault();
+        setCameraViewSize(currentCameraViewSize + event.deltaY * .008);
+      }, { passive: false });
       window.addEventListener('resize', resizeScene);
       function animate() {
         requestAnimationFrame(animate);
+        const now = performance.now();
+        const deltaSeconds = Math.min(.05, (now - lastFrameTime) / 1000);
+        lastFrameTime = now;
+        updateDirectMovement(deltaSeconds);
+        updateCatStats(deltaSeconds);
+        updateCatSprites();
+        updateActiveCatPanel();
+        if (camera) {
+          const cat = activeCat();
+          if (cat) {
+            const target = new THREE.Vector3(cat.pos.x, 0, cat.pos.z);
+            camera.position.lerp(new THREE.Vector3(
+              cat.pos.x + 8.5,
+              10,
+              cat.pos.z + 8.5,
+            ), .06);
+            camera.lookAt(target);
+          }
+        }
         if (camera) {
           for (const object of pngObjects) {
             object.getWorldPosition(spritePosition);
@@ -937,9 +1129,256 @@
       renderer.setSize(window.innerWidth, window.innerHeight);
     }
 
+    function activeCat() {
+      return state.cats[activeCatIndex] || null;
+    }
+
+    function isInsideHabitat(cat) {
+      return state.modules.some(module => {
+        if (module.type !== 'habitat') return false;
+        const position = gridWorld(module.x, module.z);
+        return Math.hypot(cat.pos.x - position.x, cat.pos.z - position.z) < 1.35;
+      });
+    }
+
+    function isNearModule(cat, types, radius = 1.15) {
+      return state.modules
+        .filter(module => types.includes(module.type))
+        .map(module => ({ module, position: gridWorld(module.x, module.z) }))
+        .filter(item => Math.hypot(cat.pos.x - item.position.x, cat.pos.z - item.position.z) <= radius)
+        .sort((a, b) => {
+          const distanceA = Math.hypot(cat.pos.x - a.position.x, cat.pos.z - a.position.z);
+          const distanceB = Math.hypot(cat.pos.x - b.position.x, cat.pos.z - b.position.z);
+          return distanceA - distanceB;
+        })[0] || null;
+    }
+
+    function updateCatStats(deltaSeconds) {
+      if (!gameStarted || !state.alive) return;
+      for (const cat of state.cats) {
+        cat.hunger = Math.max(0, cat.hunger - BALANCE.catHungerLossPerSecond * deltaSeconds);
+        const inHabitat = isInsideHabitat(cat);
+        const nearOxygen = isNearModule(cat, ['oxygen'], 1.35);
+        if (inHabitat) {
+          cat.oxygen = Math.min(100, cat.oxygen + 10 * deltaSeconds);
+          cat.stamina = Math.min(100, cat.stamina + BALANCE.catStaminaRestorePerSecond * deltaSeconds);
+        } else if (nearOxygen) {
+          cat.oxygen = Math.min(100, cat.oxygen + 7 * deltaSeconds);
+        } else {
+          cat.oxygen = Math.max(0, cat.oxygen - BALANCE.catOxygenLossPerSecond * deltaSeconds);
+        }
+        if (cat.hunger < 20) cat.health = Math.max(0, cat.health - 1.5 * deltaSeconds);
+        if (cat.oxygen <= 0) cat.health = Math.max(0, cat.health - 4 * deltaSeconds);
+        cat.mood = Math.max(0, Math.min(100,
+          cat.mood + (cat.hunger > 65 && cat.oxygen > 50 ? .35 : -.5) * deltaSeconds
+        ));
+      }
+      for (let i = 0; i < state.cats.length; i += 1) {
+        for (let j = i + 1; j < state.cats.length; j += 1) {
+          const a = state.cats[i];
+          const b = state.cats[j];
+          if (Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z) > .9) continue;
+          const affinity = a.relations[b.id] ?? 0;
+          if (affinity < 0) {
+            a.mood = Math.max(0, a.mood - .4 * deltaSeconds);
+            b.mood = Math.max(0, b.mood - .4 * deltaSeconds);
+          }
+        }
+      }
+      const deadCat = state.cats.find(cat => cat.health <= 0);
+      if (deadCat) {
+        deadCat.health = 0;
+        state.cats = state.cats.filter(cat => cat.id !== deadCat.id);
+        state.cats.forEach(cat => { delete cat.relations[deadCat.id]; });
+        activeCatIndex = Math.min(activeCatIndex, Math.max(0, state.cats.length - 1));
+        renderColony();
+        showNotice(`${deadCat.name} погиб в экспедиции.`);
+        if (!state.cats.length) {
+          state.alive = false;
+          saveGame();
+          showGameOver('Все котики погибли.');
+        }
+      }
+    }
+
+    function updateDirectMovement(deltaSeconds) {
+      const cat = activeCat();
+      if (!cat || !gameStarted || !state.alive) return;
+      let x = joystickInput.x;
+      let z = joystickInput.y;
+      if (keyboardInput.has('KeyA') || keyboardInput.has('ArrowLeft')) x -= 1;
+      if (keyboardInput.has('KeyD') || keyboardInput.has('ArrowRight')) x += 1;
+      if (keyboardInput.has('KeyW') || keyboardInput.has('ArrowUp')) z -= 1;
+      if (keyboardInput.has('KeyS') || keyboardInput.has('ArrowDown')) z += 1;
+      const length = Math.hypot(x, z);
+      if (!length) {
+        cat.stamina = Math.min(100, cat.stamina + BALANCE.catStaminaRestorePerSecond * deltaSeconds);
+        return;
+      }
+      if (cat.stamina <= 0) return;
+      x /= length;
+      z /= length;
+      const nextX = Math.max(-3.95, Math.min(3.95, cat.pos.x + x * BALANCE.catMoveSpeed * deltaSeconds));
+      const nextZ = Math.max(-3.95, Math.min(3.95, cat.pos.z + z * BALANCE.catMoveSpeed * deltaSeconds));
+      const blocked = state.modules.some(module => {
+        if (module.type === 'oxygen' || module.type === 'habitat') {
+          const position = gridWorld(module.x, module.z);
+          return Math.hypot(nextX - position.x, nextZ - position.z) < .48;
+        }
+        return false;
+      });
+      if (!blocked) {
+        cat.pos.x = nextX;
+        cat.pos.z = nextZ;
+        cat.stamina = Math.max(0, cat.stamina - BALANCE.catStaminaLossPerSecond * deltaSeconds);
+      }
+      cat.mood = Math.max(0, cat.mood - (cat.stamina < 15 ? .05 : 0) * deltaSeconds);
+    }
+
+    function updateCatSprites() {
+      for (const mesh of catMeshes) {
+        const cat = state.cats.find(item => item.id === mesh.userData.catId);
+        if (cat) mesh.position.set(cat.pos.x, 0, cat.pos.z);
+      }
+    }
+
+    function selectNextCat() {
+      if (!state.cats.length) return;
+      activeCatIndex = (activeCatIndex + 1) % state.cats.length;
+      updateHUD();
+      showNotice(`Выбран ${activeCat().name}`);
+    }
+
+    function nearestAction() {
+      const cat = activeCat();
+      if (!cat) return null;
+      let nearest = null;
+      for (const module of state.modules) {
+        const position = gridWorld(module.x, module.z);
+        const distance = Math.hypot(cat.pos.x - position.x, cat.pos.z - position.z);
+        if (distance <= 1.35 && (!nearest || distance < nearest.distance)) {
+          nearest = { module, position, distance };
+        }
+      }
+      return nearest;
+    }
+
+    function performAction() {
+      const cat = activeCat();
+      const nearest = nearestAction();
+      if (!cat) return;
+      if (!nearest) {
+        showNotice('Подойдите к модулю или буру для действия.');
+        return;
+      }
+      const { module } = nearest;
+      if (module.broken) {
+        if (cat.profession === 'инженер') {
+          module.broken = false;
+          cat.stamina = Math.max(0, cat.stamina - 12);
+          cat.mood = Math.min(100, cat.mood + 4);
+          saveGame();
+          showNotice(`${cat.name} починил модуль.`);
+        } else {
+          showNotice('Для ремонта нужен котик-инженер.');
+        }
+        return;
+      }
+      if (module.type === 'drill') {
+        const room = cat.inventory.capacity - cat.inventory.ore - cat.inventory.food;
+        if (room < 5) {
+          showNotice('Инвентарь котика заполнен.');
+          return;
+        }
+        const skillBonus = cat.profession === 'шахтёр' ? 3 : 0;
+        cat.inventory.ore += 5 + skillBonus;
+        cat.stamina = Math.max(0, cat.stamina - 8);
+        cat.mood = Math.max(0, cat.mood - 1);
+        showNotice(`Руда добыта: +${5 + skillBonus} в инвентаре.`);
+      } else if (module.type === 'oxygen') {
+        cat.oxygen = 100;
+        showNotice(`${cat.name} зарядил кислородный запас.`);
+      } else if (module.type === 'habitat') {
+        cat.stamina = Math.min(100, cat.stamina + 35);
+        cat.mood = Math.min(100, cat.mood + 8);
+        if (cat.inventory.food > 0) {
+          cat.inventory.food -= 1;
+          cat.hunger = Math.min(100, cat.hunger + 25);
+          cat.mood = Math.min(100, cat.mood + 3);
+          showNotice(`${cat.name} поел и отдохнул.`);
+        } else {
+        showNotice(`${cat.name} отдохнул в жилом модуле.`);
+        }
+      } else if (module.type === 'terminal') {
+        if (cat.inventory.ore > 0) {
+          let soldOre = cat.inventory.ore;
+          cat.inventory.ore = 0;
+          const sale = soldOre * BALANCE.moneyPerOre;
+          state.money += sale;
+          state.rp += Math.floor(soldOre / 5);
+          showNotice(`Продано руды: ${soldOre}; +${sale} денег.`);
+        } else if (cat.inventory.food > 0 && cat.hunger < 85) {
+          cat.inventory.food -= 1;
+          cat.hunger = Math.min(100, cat.hunger + 25);
+          cat.mood = Math.min(100, cat.mood + 4);
+          showNotice(`${cat.name} поел у терминала.`);
+        } else if (state.money >= 20) {
+          const room = cat.inventory.capacity - cat.inventory.ore - cat.inventory.food;
+          if (room >= 10) {
+            state.money -= 20;
+            cat.inventory.food += 10;
+            showNotice('Куплено 10 ед. корма.');
+          } else {
+            showNotice('Инвентарю не хватает места.');
+          }
+        } else {
+          showNotice('Нет руды или не хватает денег для корма.');
+        }
+      } else if (module.type === 'hydroponics') {
+        if (cat.inventory.food < cat.inventory.capacity) {
+          cat.inventory.food += 5;
+          cat.mood = Math.min(100, cat.mood + 2);
+          showNotice('Взято 5 ед. свежего корма.');
+        } else {
+          showNotice('Инвентарь заполнен.');
+        }
+      } else {
+        showNotice('Модуль выбран. Подходите к нужной станции.');
+      }
+      updateHUD();
+      saveGame();
+    }
+
     function tick() {
       if (!gameStarted || !state.alive) return;
       state.sol += 1;
+      if (state.sol % 4 === 0) {
+        const candidates = state.modules.filter(module => !module.broken);
+        if (candidates.length && Math.random() < .18) {
+          const module = candidates[Math.floor(Math.random() * candidates.length)];
+          module.broken = true;
+          showNotice(`${MODULES[module.type].name} сломался. Нужен инженер.`);
+          saveGame();
+        }
+      }
+      const active = activeCat();
+      for (const cat of state.cats) {
+        if (active && cat.id === active.id) continue;
+        if (cat.profession === 'инженер') {
+          const broken = state.modules.find(module => module.broken);
+          if (broken) {
+            broken.broken = false;
+            showNotice(`${cat.name}-инженер починил модуль.`);
+          }
+        } else if (cat.profession === 'шахтёр') {
+          const room = cat.inventory.capacity - cat.inventory.ore - cat.inventory.food;
+          if (room >= 5) cat.inventory.ore += 5;
+        } else if (cat.profession === 'учёный') {
+          state.rp += 1;
+        } else if (cat.profession === 'повар' && cat.hunger > 35) {
+          state.food += 2;
+        }
+      }
       const oxygenProduction = moduleCount('oxygen') * (
         BALANCE.oxygenPerGenerator
         + (hasTech('oxygen1') ? 6 : 0)
@@ -953,8 +1392,8 @@
         + (hasTech('biodome') ? 12 : 0)
       );
       const consumptionFactor = hasTech('autonomy') ? 0 : (hasTech('closedLoop') ? .8 : 1);
-      state.oxygen += oxygenProduction - state.cats * BALANCE.oxygenPerCat * consumptionFactor;
-      state.food += foodProduction - state.cats * BALANCE.foodPerCat * consumptionFactor;
+      state.oxygen += oxygenProduction - state.cats.length * BALANCE.oxygenPerCat * consumptionFactor;
+      state.food += foodProduction - state.cats.length * BALANCE.foodPerCat * consumptionFactor;
 
       const drills = moduleCount('drill');
       let ore = drills * (
@@ -985,8 +1424,10 @@
 
       if (state.sol % BALANCE.catGrowthEverySols === 0
         && state.food > BALANCE.autoFoodThreshold && state.oxygen > BALANCE.autoFoodThreshold
-        && state.cats < catCapacity()) {
-        state.cats += 1;
+        && state.cats.length < catCapacity()) {
+        const cat = createCat(`cat-${state.cats.length + 1}`, state.cats.length);
+        state.cats.push(cat);
+        createCatRelations(state.cats);
         state.rp += hasTech('research') ? 6 : 5;
         renderColony();
         showNotice('В колонии появился новый котик! +RP');
@@ -1025,13 +1466,51 @@
       renderTechPanel();
       openModal('tech-modal');
     });
+    window.addEventListener('keydown', event => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(event.code)) {
+        keyboardInput.add(event.code);
+        event.preventDefault();
+      }
+      if (event.code === 'Tab') {
+        event.preventDefault();
+        selectNextCat();
+      }
+      if (event.code === 'KeyE' || event.code === 'Enter') performAction();
+      if (event.key === 'Escape') closeModals();
+    });
+    window.addEventListener('keyup', event => keyboardInput.delete(event.code));
+    $('action-button').addEventListener('click', performAction);
+    $('next-cat').addEventListener('click', selectNextCat);
+    const joystick = $('joystick');
+    const joystickKnob = $('joystick-knob');
+    function updateJoystick(event) {
+      const rect = joystick.getBoundingClientRect();
+      const dx = event.clientX - (rect.left + rect.width / 2);
+      const dy = event.clientY - (rect.top + rect.height / 2);
+      const length = Math.hypot(dx, dy);
+      const limit = rect.width * .34;
+      const scale = length > limit ? limit / length : 1;
+      const knobX = dx * scale;
+      const knobY = dy * scale;
+      joystickKnob.style.transform = `translate(${knobX}px, ${knobY}px)`;
+      joystickInput = { x: knobX / limit, y: knobY / limit };
+    }
+    joystick.addEventListener('pointerdown', event => {
+      joystick.setPointerCapture(event.pointerId);
+      updateJoystick(event);
+    });
+    joystick.addEventListener('pointermove', event => {
+      if (joystick.hasPointerCapture(event.pointerId)) updateJoystick(event);
+    });
+    joystick.addEventListener('pointerup', event => {
+      if (joystick.hasPointerCapture(event.pointerId)) joystick.releasePointerCapture(event.pointerId);
+      joystickKnob.style.transform = '';
+      joystickInput = { x: 0, y: 0 };
+    });
     document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', closeModals));
     document.querySelectorAll('.backdrop').forEach(backdrop => backdrop.addEventListener('pointerdown', event => {
       if (event.target === backdrop && backdrop.id !== 'screen') closeModals();
     }));
-    window.addEventListener('keydown', event => {
-      if (event.key === 'Escape') closeModals();
-    });
     window.addEventListener('pagehide', saveGame);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') saveGame();
