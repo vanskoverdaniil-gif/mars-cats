@@ -263,6 +263,7 @@
     const fallbackCache = new Map();
     const textureCache = new Map();
     const pngObjects = [];
+    const spritePosition = new THREE.Vector3();
     const cameraViewSize = 7.2;
     let currentCameraViewSize = cameraViewSize;
     const moduleMeshes = [];
@@ -791,7 +792,6 @@
         const angle = i * 2.399;
         const radius = .8 + Math.floor(i / 6) * .35;
         cat.position.set(center.x + Math.cos(angle) * radius, 0, center.z + Math.sin(angle) * radius);
-        cat.rotation.y = -angle;
         sceneObjects.add(cat);
         catMeshes.push(cat);
       }
@@ -893,7 +893,14 @@
       function animate() {
         requestAnimationFrame(animate);
         if (camera) {
-          for (const object of pngObjects) object.quaternion.copy(camera.quaternion);
+          for (const object of pngObjects) {
+            object.getWorldPosition(spritePosition);
+            const yaw = Math.atan2(
+              camera.position.x - spritePosition.x,
+              camera.position.z - spritePosition.z,
+            );
+            object.quaternion.setFromEuler(new THREE.Euler(0, yaw, 0));
+          }
         }
         renderer.render(scene, camera);
       }
