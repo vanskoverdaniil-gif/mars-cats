@@ -216,6 +216,11 @@
       conveyor: 'conveyor.glb',
       terminal: 'trading_terminal.glb',
     };
+    const PNG_FILES = {
+      cat: './assets/cat_astronaut.png',
+      oxygen: './assets/oxygen_generator.png',
+    };
+    const GROUND_PNG = './assets/mars_ground_tile.png';
 
     const state = {
       sol: 1, cats: BALANCE.startingCats, oxygen: BALANCE.startingOxygen,
@@ -235,6 +240,8 @@
     const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const modelCache = new Map();
     const fallbackCache = new Map();
+    const textureCache = new Map();
+    const pngObjects = [];
     const moduleMeshes = [];
     const catMeshes = [];
     let renderer;
@@ -665,7 +672,53 @@
       return modelCache.get(type);
     }
 
+    function loadTexture(url, repeat = false) {
+      if (!textureCache.has(url)) {
+        const loader = new THREE.TextureLoader();
+        textureCache.set(url, new Promise(resolve => {
+          loader.load(url, texture => {
+            texture.colorSpace = THREE.SRGBColorSpace;
+            texture.anisotropy = Math.min(4, renderer?.capabilities?.getMaxAnisotropy?.() || 4);
+            if (repeat) {
+              texture.wrapS = THREE.RepeatWrapping;
+              texture.wrapT = THREE.RepeatWrapping;
+            }
+            resolve(texture);
+          }, undefined, () => resolve(null));
+        }));
+      }
+      return textureCache.get(url);
+    }
+
+    function makePngInstance(type, width, height) {
+      const url = PNG_FILES[type];
+      if (!url) return null;
+      const wrapper = new THREE.Group();
+      const plane = new THREE.Mesh(
+        new THREE.PlaneGeometry(width, height),
+        new THREE.MeshBasicMaterial({ transparent: true, alphaTest: .03, depthWrite: true }),
+      );
+      plane.position.y = height / 2;
+      loadTexture(url).then(texture => {
+        if (!texture) return;
+        plane.material.map = texture;
+        plane.material.needsUpdate = true;
+      });
+      wrapper.add(plane);
+      plane.userData.billboard = true;
+      pngObjects.push(plane);
+      return wrapper;
+    }
+
     function makeModelInstance(type, limit = 1.6) {
+      if (type === 'cat') {
+        const png = makePngInstance(type, .8, 1.05);
+        if (png) return png;
+      }
+      if (type === 'oxygen') {
+        const png = makePngInstance(type, 1.25, 1.25);
+        if (png) return png;
+      }
       const wrapper = new THREE.Group();
       loadModel(type).then(model => {
         if (!model) {
@@ -772,10 +825,17 @@
       scene.add(sunlight);
       const groundMesh = new THREE.Mesh(
         new THREE.PlaneGeometry(BALANCE.gridSize, BALANCE.gridSize),
-        new THREE.MeshStandardMaterial({ color: 0x5b3424, roughness: 1 }),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }),
       );
       groundMesh.rotation.x = -Math.PI / 2;
       groundMesh.position.y = -.035;
+      loadTexture(GROUND_PNG, true).then(texture => {
+        if (!texture) return;
+        texture.repeat.set(BALANCE.gridSize, BALANCE.gridSize);
+        texture.needsUpdate = true;
+        groundMesh.material.map = texture;
+        groundMesh.material.needsUpdate = true;
+      });
       scene.add(groundMesh);
       scene.add(new THREE.GridHelper(BALANCE.gridSize, BALANCE.gridSize, 0xe08a57, 0x9a6040));
       scene.add(sceneObjects);
@@ -786,6 +846,9 @@
       window.addEventListener('resize', resizeScene);
       function animate() {
         requestAnimationFrame(animate);
+        if (camera) {
+          for (const object of pngObjects) object.quaternion.copy(camera.quaternion);
+        }
         renderer.render(scene, camera);
       }
       animate();
