@@ -242,6 +242,7 @@
     const fallbackCache = new Map();
     const textureCache = new Map();
     const pngObjects = [];
+    const cameraViewSize = 7.2;
     const moduleMeshes = [];
     const catMeshes = [];
     let renderer;
@@ -816,8 +817,15 @@
       scene.background = new THREE.Color(0x1a0f0a);
       scene.fog = new THREE.Fog(0x1a0f0a, 18, 35);
       const aspect = window.innerWidth / window.innerHeight;
-      camera = new THREE.OrthographicCamera(-9 * aspect, 9 * aspect, 9, -9, .1, 100);
-      camera.position.set(10, 12, 10);
+      camera = new THREE.OrthographicCamera(
+        -cameraViewSize * aspect,
+        cameraViewSize * aspect,
+        cameraViewSize,
+        -cameraViewSize,
+        .1,
+        100
+      );
+      camera.position.set(8.5, 10, 8.5);
       camera.lookAt(0, 0, 0);
       scene.add(new THREE.HemisphereLight(0xffdfc4, 0x4b2b1d, 1.65));
       const sunlight = new THREE.DirectionalLight(0xffd2a8, 1.15);
@@ -829,9 +837,11 @@
       );
       groundMesh.rotation.x = -Math.PI / 2;
       groundMesh.position.y = -.035;
-      loadTexture(GROUND_PNG, true).then(texture => {
+      loadTexture(GROUND_PNG, false).then(texture => {
         if (!texture) return;
-        texture.repeat.set(BALANCE.gridSize, BALANCE.gridSize);
+        texture.wrapS = THREE.ClampToEdgeWrapping;
+        texture.wrapT = THREE.ClampToEdgeWrapping;
+        texture.repeat.set(1, 1);
         texture.needsUpdate = true;
         groundMesh.material.map = texture;
         groundMesh.material.needsUpdate = true;
@@ -857,10 +867,10 @@
     function resizeScene() {
       if (!renderer || !camera) return;
       const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-      camera.left = -9 * aspect;
-      camera.right = 9 * aspect;
-      camera.top = 9;
-      camera.bottom = -9;
+      camera.left = -cameraViewSize * aspect;
+      camera.right = cameraViewSize * aspect;
+      camera.top = cameraViewSize;
+      camera.bottom = -cameraViewSize;
       camera.updateProjectionMatrix();
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(window.innerWidth, window.innerHeight);
